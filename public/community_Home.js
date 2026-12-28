@@ -8,6 +8,7 @@ if (!communityId) {
 const chatBox = document.getElementById('chatBox');
 const chatInput = document.getElementById('chatInput');
 const sendChatBtn = document.getElementById('sendChatBtn');
+const chatMedia = document.getElementById('chatMedia');
 const communityItemsGrid = document.getElementById('communityItemsGrid');
 const communityHomeSearch = document.getElementById('communityHomeSearch');
 const memberSearchResults = document.getElementById('memberSearchResults');
@@ -127,7 +128,9 @@ async function loadChatMessages() {
             chatBox.innerHTML = messages.map(msg => `
                 <div class="chat-msg ${msg.user_id === user.id ? 'mine' : 'theirs'}">
                     <span class="msg-info">${msg.user_name} • ${new Date(msg.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                    ${msg.message}
+                    ${msg.is_pinned ? '📌 ' : ''}${msg.message}
+                    ${msg.media_base64 ? (msg.media_type.startsWith('video/') ? `<video controls style="max-width:100%" src="data:${msg.media_type};base64,${msg.media_base64}"></video>` : `<img style="max-width:100%" src="data:${msg.media_type};base64,${msg.media_base64}">`) : ''}
+                    <div>${(msg.reactions || []).map(r => `<button onclick="reactToMessage(${msg.id}, '${r.reaction}')">${r.reaction} ${r.count}</button>`).join(' ')} <button onclick="reactToMessage(${msg.id}, '👍')">👍</button> <button onclick="replyToMessage(${msg.id})">Reply</button></div>
                 </div>
             `).join('');
 
@@ -142,7 +145,7 @@ async function loadChatMessages() {
 
 async function sendChatMessage() {
     const message = chatInput.value.trim();
-    if (!message) return;
+    if (!message && !chatMedia.files.length) return;
 
     const token = localStorage.getItem('token');
     try {
@@ -150,18 +153,27 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 
                 'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
+                
             },
-            body: JSON.stringify({ message })
+            body: (() => { const data = new FormData(); data.append('message', message); if (chatInput.dataset.parentId) data.append('parentId', chatInput.dataset.parentId); if (chatMedia.files[0]) data.append('media', chatMedia.files[0]); return data; })()
         });
         if (res.ok) {
             chatInput.value = '';
+            chatMedia.value = '';
+            delete chatInput.dataset.parentId;
+            chatInput.placeholder = 'Type a message...';
             loadChatMessages();
         }
     } catch (err) {
         console.error('Error sending message:', err);
     }
 }
+
+async function reactToMessage(messageId, reaction) {
+    await fetch(`/api/communities/${communityId}/chat/${messageId}/reactions`, { method: 'POST', headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ reaction }) });
+    loadChatMessages();
+}
+function replyToMessage(messageId) { chatInput.dataset.parentId = messageId; chatInput.placeholder = 'Replying to message…'; chatInput.focus(); }
 
 // Search Logic
 communityHomeSearch.addEventListener('input', () => {

@@ -1,6 +1,8 @@
 const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken, authenticateTokenOptional } = require('../middleware/auth');
+const multer = require('multer');
+const mediaUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
 const router = express.Router();
 
@@ -351,6 +353,8 @@ router.delete('/:id/members/:userId', authenticateToken, async (req, res) => {
   const communityId = req.params.id;
   const targetUserId = req.params.userId;
   const adminId = req.user.id;
+  const reason = (req.body && req.body.reason || '').trim();
+  if (!reason) return res.status(400).json({ error: 'A written reason is required to remove a member.' });
 
   try {
     const commResult = await pool.query('SELECT admin_id FROM communities WHERE id = $1', [communityId]);
@@ -359,7 +363,13 @@ router.delete('/:id/members/:userId', authenticateToken, async (req, res) => {
 
     if (adminId === parseInt(targetUserId)) return res.status(400).json({ error: 'Admin cannot be removed.' });
 
+    const target = await pool.query('SELECT email, name FROM users WHERE id = $1', [targetUserId]);
+    if (!target.rows.length) return res.status(404).json({ error: 'Member not found.' });
     await pool.query('DELETE FROM community_members WHERE community_id = $1 AND user_id = $2', [communityId, targetUserId]);
+    const community = await pool.query('SELECT name, admin_id FROM communities WHERE id = $1', [communityId]);
+    const notice = `You were removed from ${community.rows[0].name}. Reason: ${reason}`;
+    await pool.query('INSERT INTO notifications (user_id, message, category) VALUES ($1, $2, $3), ($4, $5, $3)', [targetUserId, notice, 'community_moderation', adminId, `Member ${target.rows[0].name} was removed from ${community.rows[0].name}. Reason: ${reason}`]);
+    try { const { sendEmail } = require('../utils/email'); await sendEmail(target.rows[0].email, `Removed from ${community.rows[0].name}`, notice, `<p>${notice}</p>`); } catch (e) { console.error('Removal email error:', e); }
     res.json({ message: 'User removed successfully.' });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
@@ -488,7 +498,8 @@ router.get('/:id/chat', authenticateToken, async (req, res) => {
     if (isMember.rows.length === 0) return res.status(403).json({ error: 'You are not a member.' });
 
     const messages = await pool.query(`
-      SELECT m.*, u.name as user_name 
+      SELECT m.id, m.community_id, m.user_id, m.message, m.parent_id, m.media_type, m.is_pinned, m.created_at, CASE WHEN m.media IS NULL THEN NULL ELSE encode(m.media, 'base64') END AS media_base64, u.name as user_name,
+        COALESCE((SELECT json_agg(json_build_object('reaction', r.reaction, 'count', r.cnt)) FROM (SELECT reaction, COUNT(*)::int AS cnt FROM community_message_reactions WHERE message_id = m.id GROUP BY reaction) r), '[]') AS reactions
       FROM community_messages m 
       JOIN users u ON m.user_id = u.id 
       WHERE community_id = $1 ORDER BY created_at ASC LIMIT 100
@@ -501,12 +512,12 @@ router.get('/:id/chat', authenticateToken, async (req, res) => {
 });
 
 // Chat POST message
-router.post('/:id/chat', authenticateToken, async (req, res) => {
+router.post('/:id/chat', authenticateToken, mediaUpload.single('media'), async (req, res) => {
   const communityId = req.params.id;
-  const { message } = req.body;
+  const { message, parentId } = req.body;
   const userId = req.user.id;
 
-  if (!message) return res.status(400).json({ error: 'Message cannot be empty.' });
+  if (!message && !req.file) return res.status(400).json({ error: 'Message or media is required.' });
 
   try {
     const commResult = await pool.query('SELECT chat_enabled FROM communities WHERE id = $1', [communityId]);
@@ -516,11 +527,33 @@ router.post('/:id/chat', authenticateToken, async (req, res) => {
     const isMember = await pool.query('SELECT 1 FROM community_members WHERE community_id = $1 AND user_id = $2', [communityId, userId]);
     if (isMember.rows.length === 0) return res.status(403).json({ error: 'You are not a member.' });
 
-    await pool.query('INSERT INTO community_messages (community_id, user_id, message) VALUES ($1, $2, $3)', [communityId, userId, message]);
+    await pool.query('INSERT INTO community_messages (community_id, user_id, message, parent_id, media, media_type) VALUES ($1, $2, $3, $4, $5, $6)', [communityId, userId, message || '', parentId || null, req.file?.buffer || null, req.file?.mimetype || null]);
     res.status(201).json({ message: 'Sent' });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
+});
+
+router.post('/:id/chat/:messageId/reactions', authenticateToken, async (req, res) => {
+  const reaction = String(req.body.reaction || '').trim().slice(0, 20);
+  if (!reaction) return res.status(400).json({ error: 'Reaction is required.' });
+  try {
+    const member = await pool.query('SELECT 1 FROM community_members WHERE community_id = $1 AND user_id = $2', [req.params.id, req.user.id]);
+    if (!member.rows.length) return res.status(403).json({ error: 'You are not a member.' });
+    const existing = await pool.query('SELECT id FROM community_message_reactions WHERE message_id = $1 AND user_id = $2 AND reaction = $3', [req.params.messageId, req.user.id, reaction]);
+    if (existing.rows.length) await pool.query('DELETE FROM community_message_reactions WHERE id = $1', [existing.rows[0].id]);
+    else await pool.query('INSERT INTO community_message_reactions (message_id, user_id, reaction) VALUES ($1, $2, $3)', [req.params.messageId, req.user.id, reaction]);
+    res.json({ message: 'Reaction updated.' });
+  } catch (err) { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.put('/:id/chat/:messageId/pin', authenticateToken, async (req, res) => {
+  try {
+    const admin = await pool.query('SELECT 1 FROM community_members WHERE community_id = $1 AND user_id = $2 AND is_admin = true', [req.params.id, req.user.id]);
+    if (!admin.rows.length) return res.status(403).json({ error: 'Only community admins can pin messages.' });
+    await pool.query('UPDATE community_messages SET is_pinned = $1 WHERE id = $2 AND community_id = $3', [Boolean(req.body.isPinned ?? true), req.params.messageId, req.params.id]);
+    res.json({ message: 'Message pin updated.' });
+  } catch (err) { res.status(500).json({ error: 'Server error' }); }
 });
 
 // Get items for a community

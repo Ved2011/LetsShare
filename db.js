@@ -161,7 +161,20 @@ const createTables = async () => {
         community_id INTEGER REFERENCES communities(id) ON DELETE CASCADE,
         user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         message TEXT NOT NULL,
+        parent_id INTEGER REFERENCES community_messages(id) ON DELETE SET NULL,
+        media BYTEA,
+        media_type TEXT,
+        is_pinned BOOLEAN DEFAULT false,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS community_message_reactions (
+        id SERIAL PRIMARY KEY,
+        message_id INTEGER REFERENCES community_messages(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        reaction TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(message_id, user_id, reaction)
       );
 
       CREATE TABLE IF NOT EXISTS direct_chat_invites (
@@ -285,6 +298,10 @@ const createTables = async () => {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_site_admin BOOLEAN DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+      ALTER TABLE community_messages ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES community_messages(id) ON DELETE SET NULL;
+      ALTER TABLE community_messages ADD COLUMN IF NOT EXISTS media BYTEA;
+      ALTER TABLE community_messages ADD COLUMN IF NOT EXISTS media_type TEXT;
+      ALTER TABLE community_messages ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS extra_listing_quota INTEGER DEFAULT 0;
       ALTER TABLE notifications ADD COLUMN IF NOT EXISTS type TEXT;
       ALTER TABLE notifications ADD COLUMN IF NOT EXISTS related_id INTEGER;
