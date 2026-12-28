@@ -29,6 +29,11 @@ async function loadCommunityDetails() {
             document.getElementById('heroCommName').textContent = currentCommunity.name;
             document.getElementById('heroCommAddress').textContent = `📍 ${currentCommunity.address}`;
             document.getElementById('memberCount').textContent = currentCommunity.member_count;
+            const manageButton = document.getElementById('manageCommunityBtn');
+            if (manageButton && currentCommunity.is_current_user_admin) {
+                manageButton.style.display = 'inline-flex';
+                manageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
+            }
             
             const chatSectionHome = document.getElementById('chatSectionHome');
             const contentWrapper = document.querySelector('.community-content-wrapper');
