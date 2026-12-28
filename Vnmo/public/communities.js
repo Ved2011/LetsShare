@@ -491,3 +491,20 @@ async function removeMember(communityId, userId) {
         window.showAlert('Error removing member', 'error');
     }
 }
+
+// Open the community requested by the home-page management button.
+const requestedCommunityId = Number(new URLSearchParams(window.location.search).get('id'));
+if (requestedCommunityId) {
+    const originalFetchCommunities = fetchCommunities;
+    fetchCommunities = async function (...args) {
+        await originalFetchCommunities(...args);
+        const requested = communities.find(c => Number(c.id) === requestedCommunityId);
+        if (requested) {
+            openCommunity(requested);
+            setTimeout(() => {
+                const section = document.getElementById('adminManagementSection');
+                if (section && requested.is_current_user_admin) section.style.display = 'block';
+            }, 0);
+        }
+    };
+}
