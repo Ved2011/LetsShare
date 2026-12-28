@@ -30,12 +30,13 @@ async function loadCommunityDetails() {
             document.getElementById('heroCommAddress').textContent = `📍 ${currentCommunity.address}`;
             document.getElementById('memberCount').textContent = currentCommunity.member_count;
             const manageButton = document.getElementById('manageCommunityBtn');
-            if (manageButton && currentCommunity.is_current_user_admin) {
+            const isCommunityAdmin = currentCommunity.is_current_user_admin === true || currentCommunity.is_current_user_admin === 'true';
+            if (manageButton && isCommunityAdmin) {
                 manageButton.style.display = 'inline-flex';
                 manageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
             }
             const heroManageButton = document.getElementById('manageCommunityHeroBtn');
-            if (heroManageButton && currentCommunity.is_current_user_admin) {
+            if (heroManageButton && isCommunityAdmin) {
                 heroManageButton.style.display = 'inline-flex';
                 heroManageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
             }
