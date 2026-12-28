@@ -18,7 +18,7 @@ router.get('/', authenticateTokenOptional, async (req, res) => {
          JOIN public.community_members cm ON i.owner_id = cm.user_id 
          WHERE cm.community_id = c.id AND (i.exclusive_community_id IS NULL OR i.exclusive_community_id = c.id)) as item_count,
         EXISTS(SELECT 1 FROM public.community_members WHERE community_id = c.id AND user_id = $1) as is_member,
-        EXISTS(SELECT 1 FROM public.community_members WHERE community_id = c.id AND user_id = $1 AND is_admin = true) as is_current_user_admin
+        (c.admin_id = $1 OR EXISTS(SELECT 1 FROM public.community_members WHERE community_id = c.id AND user_id = $1 AND is_admin = true)) as is_current_user_admin
       FROM public.communities c
       WHERE (c.is_private = false OR c.admin_id = $1 OR EXISTS(SELECT 1 FROM public.community_members WHERE community_id = c.id AND user_id = $1))
       AND ($1::int IS NULL OR c.city = (SELECT city FROM users WHERE id = $1))
@@ -88,7 +88,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
          JOIN community_members cm ON i.owner_id = cm.user_id 
          WHERE cm.community_id = c.id AND (i.exclusive_community_id IS NULL OR i.exclusive_community_id = c.id)) as item_count,
         EXISTS(SELECT 1 FROM community_members WHERE community_id = c.id AND user_id = $2) as is_member,
-        EXISTS(SELECT 1 FROM community_members WHERE community_id = c.id AND user_id = $2 AND is_admin = true) as is_current_user_admin
+        (c.admin_id = $2 OR EXISTS(SELECT 1 FROM community_members WHERE community_id = c.id AND user_id = $2 AND is_admin = true)) as is_current_user_admin
       FROM communities c
       WHERE c.id = $1
     `, [communityId, userId]);

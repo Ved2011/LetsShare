@@ -34,6 +34,11 @@ async function loadCommunityDetails() {
                 manageButton.style.display = 'inline-flex';
                 manageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
             }
+            const heroManageButton = document.getElementById('manageCommunityHeroBtn');
+            if (heroManageButton && currentCommunity.is_current_user_admin) {
+                heroManageButton.style.display = 'inline-flex';
+                heroManageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
+            }
             
             const chatSectionHome = document.getElementById('chatSectionHome');
             const contentWrapper = document.querySelector('.community-content-wrapper');
