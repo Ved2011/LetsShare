@@ -9,7 +9,7 @@ router.get('/', authenticateToken, async (req, res) => {
   const userId = req.user.id;
   try {
     const result = await pool.query(
-      'SELECT id, type, message, is_read, related_id, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC',
+      'SELECT id, COALESCE(type, category) AS type, message, is_read, related_id, COALESCE(created_at, timestamp) AS created_at FROM notifications WHERE user_id = $1 ORDER BY COALESCE(created_at, timestamp) DESC',
       [userId]
     );
     res.json(result.rows);

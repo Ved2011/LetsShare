@@ -1,6 +1,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
+const { sendEmail } = require('../utils/email');
 
 const router = express.Router();
 
@@ -127,6 +128,10 @@ router.post('/users/:id/warn', authenticateToken, requireSiteAdmin, async (req, 
   const adminId = req.user.id;
   const { category, message } = req.body;
 
+  if (Number(id) === Number(adminId)) {
+    return res.status(400).json({ error: 'You cannot issue a warning against yourself.' });
+  }
+
   if (!category || !message) {
     return res.status(400).json({ error: 'Category and message are required.' });
   }
@@ -146,6 +151,39 @@ router.post('/users/:id/warn', authenticateToken, requireSiteAdmin, async (req, 
   } catch (err) {
     console.error('Error warning user:', err);
     res.status(500).json({ error: 'Server error saving warning.' });
+  }
+});
+
+// Owner-account controls: change plan and grant extra item listings.
+router.post('/users/:id/account-benefit', authenticateToken, requireSiteAdmin, async (req, res) => {
+  const userId = Number(req.params.id);
+  const { planType, extraListings = 0 } = req.body;
+  const validPlans = ['Free', 'Pro', 'Premium'];
+  const credits = Number(extraListings);
+  if (!Number.isInteger(userId) || (planType !== undefined && !validPlans.includes(planType)) || !Number.isInteger(credits) || credits < 0) {
+    return res.status(400).json({ error: 'Provide a valid plan and a non-negative integer extraListings value.' });
+  }
+  try {
+    const userResult = await pool.query('SELECT id, name, email, plan_type, extra_listing_quota FROM users WHERE id = $1', [userId]);
+    if (!userResult.rows.length) return res.status(404).json({ error: 'User not found.' });
+    const user = userResult.rows[0];
+    const updates = [];
+    const values = [];
+    if (planType !== undefined) { values.push(planType); updates.push(`plan_type = $${values.length}`); }
+    if (credits > 0) { values.push(credits); updates.push(`extra_listing_quota = COALESCE(extra_listing_quota, 0) + $${values.length}`); }
+    if (!updates.length) return res.status(400).json({ error: 'No account benefit was requested.' });
+    values.push(userId);
+    await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    const parts = [];
+    if (planType !== undefined) parts.push(`your plan was upgraded to ${planType}`);
+    if (credits > 0) parts.push(`${credits} extra item listing${credits === 1 ? '' : 's'} awarded`);
+    const message = `Account update: ${parts.join(' and ')} by a site administrator.`;
+    await pool.query("INSERT INTO notifications (user_id, message, category, type) VALUES ($1, $2, $3, $3)", [userId, message, 'account_benefit']);
+    try { await sendEmail(user.email, 'LetsShare account update', message, `<p>${message}</p>`); } catch (emailErr) { console.error('Account benefit email error:', emailErr); }
+    res.json({ message, planType: planType ?? user.plan_type, extraListingQuota: Number(user.extra_listing_quota || 0) + credits });
+  } catch (err) {
+    console.error('Error applying account benefit:', err);
+    res.status(500).json({ error: 'Server error applying account benefit.' });
   }
 });
 

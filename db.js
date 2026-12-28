@@ -285,6 +285,10 @@ const createTables = async () => {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_site_admin BOOLEAN DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS extra_listing_quota INTEGER DEFAULT 0;
+      ALTER TABLE notifications ADD COLUMN IF NOT EXISTS type TEXT;
+      ALTER TABLE notifications ADD COLUMN IF NOT EXISTS related_id INTEGER;
+      ALTER TABLE notifications ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
     `);
 
     console.log('Tables created successfully');

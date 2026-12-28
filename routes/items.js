@@ -20,12 +20,12 @@ router.post('/', authenticateToken, upload.single('image'), async (req, res) => 
     await pool.query('BEGIN');
 
     // Get user's plan and balance
-    const userResult = await pool.query('SELECT plan_type, wallet_balance FROM users WHERE id = $1', [ownerId]);
+    const userResult = await pool.query('SELECT plan_type, wallet_balance, extra_listing_quota FROM users WHERE id = $1', [ownerId]);
     if (userResult.rows.length === 0) {
       await pool.query('ROLLBACK');
       return res.status(404).json({ error: 'User not found' });
     }
-    const { plan_type, wallet_balance } = userResult.rows[0];
+    const { plan_type, wallet_balance, extra_listing_quota = 0 } = userResult.rows[0];
 
     // Get current listing count
     const itemCountResult = await pool.query('SELECT COUNT(*) FROM items WHERE owner_id = $1', [ownerId]);
@@ -37,7 +37,7 @@ router.post('/', authenticateToken, upload.single('image'), async (req, res) => 
     if (plan_type === 'Premium') limit = 30;
 
     let fee = 0;
-    if (itemCount >= limit) {
+    if (itemCount >= limit + Number(extra_listing_quota)) {
       fee = 20;
       if (wallet_balance < fee) {
         await pool.query('ROLLBACK');
@@ -52,6 +52,8 @@ router.post('/', authenticateToken, upload.single('image'), async (req, res) => 
         'INSERT INTO transactions (user_id, amount, type, category, description) VALUES ($1, $2, $3, $4, $5)',
         [ownerId, fee, 'debit', 'listing_fee', `Extra listing fee beyond ${limit} items limit`]
       );
+    } else if (itemCount >= limit && Number(extra_listing_quota) > 0) {
+      await pool.query('UPDATE users SET extra_listing_quota = extra_listing_quota - 1 WHERE id = $1', [ownerId]);
     }
 
     // Enforce max price
