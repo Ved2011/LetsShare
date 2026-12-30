@@ -17,6 +17,15 @@ let currentCommunity = null;
 let allCommunityItems = [];
 let allCommunityMembers = [];
 
+function openCommunityManagement() {
+    // Keep navigation relative to the currently served app, rather than
+    // baking the development server's host into the destination.
+    const destination = new URL('communities.html', window.location.href);
+    destination.searchParams.set('id', communityId);
+    destination.hash = 'adminManagementSection';
+    window.location.assign(destination.href);
+}
+
 async function loadCommunityDetails() {
     const token = localStorage.getItem('token');
     try {
@@ -33,12 +42,12 @@ async function loadCommunityDetails() {
             const isCommunityAdmin = currentCommunity.is_current_user_admin === true || currentCommunity.is_current_user_admin === 'true';
             if (manageButton && isCommunityAdmin) {
                 manageButton.style.display = 'inline-flex';
-                manageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
+                manageButton.onclick = openCommunityManagement;
             }
             const heroManageButton = document.getElementById('manageCommunityHeroBtn');
             if (heroManageButton && isCommunityAdmin) {
                 heroManageButton.style.display = 'inline-flex';
-                heroManageButton.onclick = () => window.location.href = `communities.html?id=${communityId}#adminManagementSection`;
+                heroManageButton.onclick = openCommunityManagement;
             }
             
             const chatSectionHome = document.getElementById('chatSectionHome');
