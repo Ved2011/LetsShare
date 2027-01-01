@@ -96,6 +96,12 @@ if (validateLoginForm()) {
 
         const data = await response.json();
 
+        if (!response.ok && data.error === 'reCAPTCHA verification failed') {
+          if (typeof grecaptcha !== 'undefined') grecaptcha.reset();
+          window.showAlert(data.error, 'error');
+          return;
+        }
+
         if (response.ok) {
           if (data.twoFactorRequired) {
             // Show OTP form
