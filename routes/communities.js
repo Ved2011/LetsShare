@@ -1,6 +1,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken, authenticateTokenOptional } = require('../middleware/auth');
+const { requireSameArea } = require('../middleware/areaAccess');
 const multer = require('multer');
 const mediaUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
@@ -76,7 +77,7 @@ router.get('/invites', authenticateToken, async (req, res) => {
 });
 
 // Get single community details
-router.get('/:id', authenticateToken, async (req, res) => {
+router.get('/:id', authenticateToken, requireSameArea('communities'), async (req, res) => {
   const communityId = req.params.id;
   const userId = req.user.id;
   console.log('Fetching community details. ID:', communityId, 'User:', userId);

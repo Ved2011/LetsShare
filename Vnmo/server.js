@@ -16,6 +16,40 @@ const useragent = require('express-useragent');
 const app = express();
 const PORT = process.env.PORT || 4000;
 
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+const requestBuckets = new Map();
+app.use('/api', (req, res, next) => {
+  const key = req.ip; const now = Date.now();
+  const bucket = requestBuckets.get(key) || { started: now, count: 0 };
+  if (now - bucket.started >= 60000) { bucket.started = now; bucket.count = 0; }
+  bucket.count += 1; requestBuckets.set(key, bucket);
+  if (bucket.count > 300) return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+  next();
+});
+
+app.use((req, res, next) => {
+  const originalSend = res.send;
+  res.send = function (body) {
+    const acceptsGzip = /gzip/.test(req.headers['accept-encoding'] || '');
+    const isText = typeof body === 'string' || Buffer.isBuffer(body);
+    if (acceptsGzip && isText && !res.getHeader('Content-Encoding')) {
+      const compressed = require('zlib').gzipSync(body);
+      res.set('Content-Encoding', 'gzip');
+      res.set('Vary', 'Accept-Encoding');
+      res.set('Content-Length', compressed.length);
+      return originalSend.call(this, compressed);
+    }
+    return originalSend.call(this, body);
+  };
+  next();
+});
+
 // Middleware
 app.use(cors());
 app.use(express.json());
@@ -67,8 +101,11 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/admin', adminRoutes);
 
 // Static File Routing
-const publicStatic = express.static('public', { index: 'welcome.html' });
-const mobileStatic = express.static('public_mobile', { index: 'welcome.html' });
+const staticOptions = { index: 'welcome.html', setHeaders: (res, filePath) => {
+  if (/\.(?:css|js|png|jpe?g|gif|svg|webp|avif|woff2?)$/i.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=86400');
+} };
+const publicStatic = express.static('public', staticOptions);
+const mobileStatic = express.static('public_mobile', staticOptions);
 
 app.use((req, res, next) => {
     if (req.path.startsWith('/api/')) {

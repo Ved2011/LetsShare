@@ -21,6 +21,41 @@ const requireSiteAdmin = async (req, res, next) => {
 
 // ── COMPLAINTS ──────────────────────────────────────────────────────────────
 
+router.get('/audit-logs', authenticateToken, requireSiteAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT l.*, u.name AS admin_name
+      FROM admin_audit_logs l LEFT JOIN users u ON u.id = l.admin_id
+      ORDER BY l.created_at DESC LIMIT 500
+    `);
+    res.json(result.rows);
+  } catch (err) { res.status(500).json({ error: 'Server error fetching audit logs.' }); }
+});
+
+router.get('/alerts', authenticateToken, requireSiteAdmin, async (req, res) => {
+  try {
+    const [appeals, complaints] = await Promise.all([
+      pool.query("SELECT COUNT(*)::int AS count FROM warning_appeals WHERE status = 'pending'"),
+      pool.query("SELECT COUNT(*)::int AS count FROM complaints WHERE status = 'open'")
+    ]);
+    res.json({ pendingAppeals: appeals.rows[0].count, openComplaints: complaints.rows[0].count });
+  } catch (err) { res.status(500).json({ error: 'Server error fetching admin alerts.' }); }
+});
+
+router.get('/warning-appeals', authenticateToken, requireSiteAdmin, async (req, res) => {
+  const result = await pool.query(`SELECT a.*, w.category, w.message AS warning_message, u.name AS user_name, u.email FROM warning_appeals a JOIN user_warnings w ON w.id = a.warning_id JOIN users u ON u.id = a.user_id ORDER BY a.created_at DESC`);
+  res.json(result.rows);
+});
+
+router.put('/warning-appeals/:id', authenticateToken, requireSiteAdmin, async (req, res) => {
+  const status = String(req.body.status || '').toLowerCase();
+  const response = String(req.body.response || '').trim();
+  if (!['approved', 'denied'].includes(status)) return res.status(400).json({ error: 'Status must be approved or denied.' });
+  const result = await pool.query('UPDATE warning_appeals SET status = $1, admin_response = $2, reviewed_by = $3, reviewed_at = CURRENT_TIMESTAMP WHERE id = $4 AND status = $5 RETURNING *', [status, response, req.user.id, req.params.id, 'pending']);
+  if (!result.rows.length) return res.status(404).json({ error: 'Pending appeal not found.' });
+  res.json({ message: 'Appeal reviewed.', appeal: result.rows[0] });
+});
+
 // Get all complaints
 router.get('/complaints', authenticateToken, requireSiteAdmin, async (req, res) => {
   try {
@@ -147,6 +182,7 @@ router.post('/users/:id/warn', authenticateToken, requireSiteAdmin, async (req, 
       VALUES ($1, $2, $3, $4)
       RETURNING *
     `, [id, adminId, category, message]);
+    await pool.query('INSERT INTO admin_audit_logs (admin_id, action, target_type, target_id, details) VALUES ($1, $2, $3, $4, $5)', [adminId, 'warning_issued', 'user', id, JSON.stringify({ category, message })]);
     res.status(201).json({ message: 'Warning saved.', warning: result.rows[0] });
   } catch (err) {
     console.error('Error warning user:', err);
@@ -188,6 +224,15 @@ router.post('/users/:id/account-benefit', authenticateToken, requireSiteAdmin, a
 });
 
 // Delete a user (cascades to their items, borrows, etc.)
+router.delete('/warnings/:id', authenticateToken, requireSiteAdmin, async (req, res) => {
+  try {
+    const result = await pool.query('UPDATE user_warnings SET recalled_at = CURRENT_TIMESTAMP WHERE id = $1 AND recalled_at IS NULL RETURNING id', [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: 'Warning not found or already recalled.' });
+    await pool.query('INSERT INTO admin_audit_logs (admin_id, action, target_type, target_id) VALUES ($1, $2, $3, $4)', [req.user.id, 'warning_recalled', 'warning', req.params.id]);
+    res.json({ message: 'Warning recalled.' });
+  } catch (err) { res.status(500).json({ error: 'Server error recalling warning.' }); }
+});
+
 router.delete('/users/:id', authenticateToken, requireSiteAdmin, async (req, res) => {
   const { id } = req.params;
   try {

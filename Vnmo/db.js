@@ -210,10 +210,32 @@ const createTables = async () => {
         message TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS admin_audit_logs (
+        id SERIAL PRIMARY KEY,
+        admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id INTEGER,
+        details JSONB,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      ALTER TABLE user_warnings ADD COLUMN IF NOT EXISTS recalled_at TIMESTAMP;
+      CREATE TABLE IF NOT EXISTS warning_appeals (
+        id SERIAL PRIMARY KEY,
+        warning_id INTEGER REFERENCES user_warnings(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        message TEXT NOT NULL,
+        status TEXT DEFAULT 'pending',
+        admin_response TEXT,
+        reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
       ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_expires TIMESTAMP;
       ALTER TABLE items ADD COLUMN IF NOT EXISTS image BYTEA;
       ALTER TABLE items ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'available';
+      ALTER TABLE items ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
       ALTER TABLE items ADD COLUMN IF NOT EXISTS owner_name TEXT;
       ALTER TABLE items ADD COLUMN IF NOT EXISTS price_per_day DECIMAL DEFAULT 0;
       ALTER TABLE items ADD COLUMN IF NOT EXISTS brand TEXT;

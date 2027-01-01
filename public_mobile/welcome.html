@@ -4,12 +4,14 @@
 <head>
     <script>
         (function() {
+            if (localStorage.getItem('token')) { window.location.replace('user_Dashboard.html'); return; }
             var savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
             document.documentElement.setAttribute('data-theme', savedTheme);
         })();
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="LetsShare makes it easy for communities to share, borrow, and manage items together.">
     <title>LetsShare - Share and Borrow Items</title>
     <link rel="icon" href="/assets/Logo3.jpeg" type="image/jpeg">
     <link rel="stylesheet" href="style.css">
@@ -21,7 +23,6 @@
         <header class="header">
             <a href="#" class="brand" id="logoLink" style="display: flex; align-items: center; gap: 0.4rem; text-decoration: none;">
                 <img src="/assets/Logo2.jpeg" alt="LetsShare" style="height: 32px; border-radius: 4px;">
-                <span style="font-weight: 700; font-size: 1.1rem; color: var(--accent); margin-right: 0.5rem;">LetsShare</span>
             </a>
             <div class="auth-buttons" id="authButtons">
             </div>

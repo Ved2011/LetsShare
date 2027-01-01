@@ -194,7 +194,7 @@ async function viewUser(id, name) {
                             <td><span class="badge badge-warn">${w.category}</span></td>
                             <td style="max-width:250px;word-break:break-word;font-style:italic;color:var(--muted)">"${w.message}"</td>
                             <td>${w.admin_name || 'System'}</td>
-                            <td>${fmt(w.created_at)}</td>
+                            <td>${w.recalled_at ? `Recalled ${fmt(w.recalled_at)}` : `<button class="btn-del" onclick="recallWarning(${w.id}, ${u.id}, '${u.name.replace(/'/g, "\\'")}')">Recall</button>`}</td>
                         </tr>
                     `).join('')}</tbody>
                 </table>` : '<p class="empty-admin">No warning history for this user.</p>'}
@@ -373,6 +373,13 @@ function toggleWarningForm(userId) {
     if (el) {
         el.style.display = el.style.display === 'none' ? 'block' : 'none';
     }
+}
+
+async function recallWarning(warningId, userId, userName) {
+    if (!confirm('Recall this warning? It will no longer be active.')) return;
+    const res = await fetch(`/api/admin/warnings/${warningId}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) { const data = await res.json(); alert(data.error || 'Failed to recall warning.'); return; }
+    viewUser(userId, userName);
 }
 
 async function submitWarning(userId, userName) {

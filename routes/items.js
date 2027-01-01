@@ -7,7 +7,7 @@ const router = express.Router();
 
 // Multer setup for image upload
 const storage = multer.memoryStorage();
-const upload = multer({ storage });
+const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 }, fileFilter: (req, file, cb) => cb(null, /^image\/(jpeg|png|gif|webp|avif)$/.test(file.mimetype)) });
 
 // Create item
 router.post('/', authenticateToken, upload.single('image'), async (req, res) => {
@@ -16,6 +16,8 @@ router.post('/', authenticateToken, upload.single('image'), async (req, res) => 
   const ownerId = req.user.id;
 
   try {
+    const storageResult = await pool.query('SELECT COALESCE(SUM(octet_length(image)), 0) AS bytes FROM item_details idt JOIN items i ON i.id = idt.item_id WHERE i.owner_id = $1', [ownerId]);
+    if (Number(storageResult.rows[0].bytes) + (image ? image.length : 0) > 100 * 1024 * 1024) return res.status(413).json({ error: 'Your 100 MB item image storage quota is full.' });
     // Start transaction
     await pool.query('BEGIN');
 
@@ -84,7 +86,7 @@ router.post('/', authenticateToken, upload.single('image'), async (req, res) => 
 });
 
 // Get all items (filtered by community if logged in)
-router.get('/', authenticateTokenOptional, async (req, res) => {
+router.get('/', authenticateToken, async (req, res) => {
   try {
     const userId = req.user ? req.user.id : null;
     const { community_id } = req.query;
@@ -97,21 +99,23 @@ router.get('/', authenticateTokenOptional, async (req, res) => {
           SELECT i.*, d.brand, d.category, d.age, d.condition, d.description, d.image
           FROM items i
           LEFT JOIN item_details d ON i.id = d.item_id
-          WHERE i.owner_id IN (
+          JOIN users owner ON owner.id = i.owner_id
+          WHERE i.deleted_at IS NULL AND owner.country IS NOT DISTINCT FROM (SELECT country FROM users WHERE id = $2) AND owner.state IS NOT DISTINCT FROM (SELECT state FROM users WHERE id = $2) AND owner.city IS NOT DISTINCT FROM (SELECT city FROM users WHERE id = $2) AND owner.locality IS NOT DISTINCT FROM (SELECT locality FROM users WHERE id = $2) AND i.owner_id IN (
             SELECT user_id FROM community_members WHERE community_id = $1
           )
         `;
-        params = [community_id];
+        params = [community_id, userId];
     } else {
         query = `
           SELECT i.*, d.brand, d.category, d.age, d.condition, d.description, d.image
           FROM items i
           LEFT JOIN item_details d ON i.id = d.item_id
-          WHERE $1::int IS NULL OR i.owner_id = $1 OR EXISTS (
+          JOIN users owner ON owner.id = i.owner_id
+          WHERE i.deleted_at IS NULL AND (owner.country IS NOT DISTINCT FROM (SELECT country FROM users WHERE id = $1) AND owner.state IS NOT DISTINCT FROM (SELECT state FROM users WHERE id = $1) AND owner.city IS NOT DISTINCT FROM (SELECT city FROM users WHERE id = $1) AND owner.locality IS NOT DISTINCT FROM (SELECT locality FROM users WHERE id = $1)) AND ($1::int IS NULL OR i.owner_id = $1 OR EXISTS (
             SELECT 1 FROM community_members cm1
             JOIN community_members cm2 ON cm1.community_id = cm2.community_id
             WHERE cm1.user_id = i.owner_id AND cm2.user_id = $1
-          )
+          ))
         `;
         params = [userId];
     }
@@ -140,7 +144,7 @@ router.get('/user/:userId', authenticateToken, async (req, res) => {
       SELECT i.*, d.brand, d.category, d.age, d.condition, d.description, d.image
       FROM items i
       LEFT JOIN item_details d ON i.id = d.item_id
-      WHERE i.owner_id = $1 
+      WHERE i.deleted_at IS NULL AND i.owner_id = $1
       AND (
         -- Case 1: Item is exclusive to a specific community the viewer is in
         (i.exclusive_community_id IS NOT NULL AND EXISTS (
@@ -171,6 +175,11 @@ router.get('/user/:userId', authenticateToken, async (req, res) => {
   }
 });
 
+router.get('/deleted', authenticateToken, async (req, res) => {
+  const result = await pool.query(`SELECT i.*, d.brand, d.category, d.description, d.image FROM items i LEFT JOIN item_details d ON d.item_id = i.id JOIN users u ON u.id = i.owner_id WHERE i.deleted_at IS NOT NULL AND (i.owner_id = $1 OR u.is_site_admin = true) ORDER BY i.deleted_at DESC`, [req.user.id]);
+  res.json(result.rows);
+});
+
 // Get item by id
 router.get('/:id', async (req, res) => {
   const { id } = req.params;
@@ -179,7 +188,7 @@ router.get('/:id', async (req, res) => {
       SELECT i.*, d.brand, d.category, d.age, d.condition, d.description, d.image
       FROM items i
       LEFT JOIN item_details d ON i.id = d.item_id
-      WHERE i.id = $1
+      WHERE i.id = $1 AND i.deleted_at IS NULL
     `;
     const result = await pool.query(query, [id]);
     if (result.rows.length === 0) {
@@ -302,7 +311,7 @@ router.delete('/:id', authenticateToken, async (req, res) => {
     const itemName = itemResult.rows[0].name;
     const userEmail = itemResult.rows[0].email;
 
-    await pool.query('DELETE FROM items WHERE id = $1', [id]);
+    await pool.query("UPDATE items SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP WHERE id = $1", [id]);
     
     // Send automated email
     try {
@@ -324,6 +333,12 @@ router.delete('/:id', authenticateToken, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
+});
+
+router.post('/:id/restore', authenticateToken, async (req, res) => {
+  const result = await pool.query("UPDATE items SET status = 'available', deleted_at = NULL WHERE id = $1 AND owner_id = $2 AND deleted_at IS NOT NULL RETURNING id", [req.params.id, req.user.id]);
+  if (!result.rows.length) return res.status(404).json({ error: 'Deleted item not found.' });
+  res.json({ message: 'Item restored.' });
 });
 
 module.exports = router;

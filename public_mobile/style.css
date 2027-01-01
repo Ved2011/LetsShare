@@ -2067,3 +2067,10 @@ html[data-theme="dark"] .custom-dropdown-menu {
     }
 }
 
+:root {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+}

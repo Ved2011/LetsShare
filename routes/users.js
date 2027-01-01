@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../db');
 const { authenticateToken, authenticateTokenOptional } = require('../middleware/auth');
+const { requireSameArea } = require('../middleware/areaAccess');
 const multer = require('multer');
 const upload = multer();
 
@@ -358,7 +359,7 @@ router.get('/warnings', authenticateToken, async (req, res) => {
 });
 
 // Get specific user profile
-router.get('/:id', authenticateTokenOptional, async (req, res) => {
+router.get('/:id', authenticateToken, requireSameArea('users'), async (req, res) => {
   const targetUserIdStr = req.params.id;
 
   if (isNaN(targetUserIdStr)) {
@@ -599,6 +600,19 @@ router.delete('/me', authenticateToken, async (req, res) => {
     console.error('Delete account error:', err);
     res.status(500).json({ error: 'Server error' });
   }
+});
+
+router.post('/warnings/:warningId/appeal', authenticateToken, async (req, res) => {
+  const message = String(req.body.message || '').trim();
+  if (!message) return res.status(400).json({ error: 'An appeal message is required.' });
+  try {
+    const warning = await pool.query('SELECT id FROM user_warnings WHERE id = $1 AND user_id = $2 AND recalled_at IS NULL', [req.params.warningId, req.user.id]);
+    if (!warning.rows.length) return res.status(404).json({ error: 'Active warning not found.' });
+    const existing = await pool.query("SELECT id FROM warning_appeals WHERE warning_id = $1 AND status = 'pending'", [req.params.warningId]);
+    if (existing.rows.length) return res.status(409).json({ error: 'This warning already has a pending appeal.' });
+    const result = await pool.query('INSERT INTO warning_appeals (warning_id, user_id, message) VALUES ($1, $2, $3) RETURNING *', [req.params.warningId, req.user.id, message]);
+    res.status(201).json({ message: 'Appeal submitted.', appeal: result.rows[0] });
+  } catch (err) { res.status(500).json({ error: 'Server error submitting appeal.' }); }
 });
 
 module.exports = router;

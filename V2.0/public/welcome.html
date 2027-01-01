@@ -4,12 +4,14 @@
 <head>
     <script>
         (function() {
+            if (localStorage.getItem('token')) { window.location.replace('user_Dashboard.html'); return; }
             var savedTheme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
             document.documentElement.setAttribute('data-theme', savedTheme);
         })();
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="LetsShare makes it easy for communities to share, borrow, and manage items together.">
     <title>LetsShare - Share and Borrow Items</title>
     <link rel="icon" href="assets/Light_Logo1.png" type="image/jpeg">
     <link rel="stylesheet" href="style.css">
