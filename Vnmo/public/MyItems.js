@@ -19,7 +19,7 @@ async function loadMyItems() {
   if (!token) return;
 
   try {
-    const response = await fetch('/api/items');
+    const response = await fetch('/api/items', { headers: { 'Authorization': `Bearer ${token}` } });
     if (response.ok) {
       const items = await response.json();
       allItems = items;
