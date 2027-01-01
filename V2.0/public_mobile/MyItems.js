@@ -23,7 +23,7 @@ async function loadMyItems() {
     if (response.ok) {
       const items = await response.json();
       allItems = items;
-      const myItems = items.filter(item => item.owner_id === user.id);
+      const myItems = items.filter(item => Number(item.owner_id) === Number(user.id));
       displayMyItems(myItems);
     } else {
       console.error('Failed to fetch items');

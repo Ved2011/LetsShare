@@ -79,6 +79,7 @@ router.post('/', authenticateToken, async (req, res) => {
       'INSERT INTO borrows (borrow_id, item_id, borrower_id, status, due_date, duration_days) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
       [borrowId, itemId, borrowerId, 'requested', dueDate, duration]
     );
+    await pool.query('INSERT INTO notifications (user_id, type, message, related_id) VALUES ($1, $2, $3, $4)', [ownerId, 'borrow_request', `New borrow request for your item from ${borrower.name || 'a community member'}.`, result.rows[0].id]);
 
     // Increment monthly borrows (Skip for admin)
     if (!borrower.is_site_admin) {

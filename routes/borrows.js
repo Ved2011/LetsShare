@@ -79,6 +79,7 @@ router.post('/', authenticateToken, async (req, res) => {
       'INSERT INTO borrows (borrow_id, item_id, borrower_id, status, due_date, duration_days) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
       [borrowId, itemId, borrowerId, 'requested', dueDate, duration]
     );
+    await pool.query('INSERT INTO notifications (user_id, message, category) VALUES ($1, $2, $3)', [ownerId, `New borrow request for your item from ${borrower.name || 'a community member'}.`, 'borrow_request']);
 
     // Increment monthly borrows
     await pool.query('UPDATE users SET borrows_this_month = borrows_this_month + 1 WHERE id = $1', [borrowerId]);
